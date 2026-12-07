@@ -510,6 +510,7 @@ function lsSet(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}
   if (c && c.runs) { RUNS = c.runs; if (c.idx && Array.isArray(c.idx.list)) RUNIDX = c.idx; TPLS = c.tpls || {}; EPOCH = +c.epoch || 0; }
   else if (c) { Object.assign(RUNS.main.sessions, c.sessions||{}); if(c.settings) RUNS.main.settings = c.settings; if(c.body) RUNS.main.body = c.body; if(c.plan && Array.isArray(c.plan.edits)) RUNS.main.plan = c.plan; }
   Object.values(RUNS).forEach(R => { R.plan = R.plan || {edits:[]}; normalizePlan(R.plan); });
+  unholeRuns();
   if (!RUNS[RUNIDX.active]) RUNS[RUNIDX.active] = blankRun();
   S = RUNS[RUNIDX.active];
   const u = lsGet(UI_KEY); if(u){ ui = Object.assign(ui, u, {notesOpen:{}, wuOpen:{}, move:null, setup:null, exq:"", prog:null, summary:null, sumText:null, review:null, rvMax:null, act:null, lifts:null, vid:null, travel:null, ov:null, edit:null, blkEdit:null, warm:null, gedit:null, gint:null, add:null, days:null, test:null, bedit:null, reorder:null, plans:null, data:null}); }
@@ -772,6 +773,9 @@ function runPid(m){ return m.tplPid || (tplMeta(tplById(m.tpl)) || {}).pid || m.
 function runTpl(m){ return tplByPid(runPid(m)) || tplById(m.tpl); }
 function tplById(id){ return id === "hybrid" ? TPL_BUILTIN : TPLS[id]; }
 function clone(x){ return JSON.parse(JSON.stringify(x)); }
+// a set you skipped between two logged sets is a gap in the array; saving turns the gap into null, so put the gap back on load
+function unholeSess(o){ if (o && o.sets && typeof o.sets === "object") Object.values(o.sets).forEach(a => { if (Array.isArray(a)) for (let i = 0; i < a.length; i++) if (a[i] == null || typeof a[i] !== "object") delete a[i]; }); return o; }
+function unholeRuns(){ Object.values(RUNS || {}).forEach(R => Object.values((R && R.sessions) || {}).forEach(unholeSess)); }
 function planWeeks(P){ return Array.isArray(P.schedule) && P.schedule.length ? P.schedule.filter(e => !e.hidden) : PROGRAM.map(t => ({id: t.w, src: t.w, block: t.block})); }
 function planBlocks(P){ const out = []; planWeeks(P).forEach(e => { if (!out.includes(e.block)) out.push(e.block); }); return out; }
 function runMeta(id){ return (RUNIDX.list || []).find(x => x.id === id) || {id, name: "", tplName: "Programme", seq: 1}; }
@@ -897,7 +901,7 @@ function undoLast(){
   S.plan = JSON.parse(UNDO.plan); normalizePlan();
   const m = runMeta(RUNIDX.active), om = JSON.parse(UNDO.meta || "null"); if (om && JSON.stringify(m) !== UNDO.meta) { Object.keys(m).forEach(k => delete m[k]); Object.assign(m, om); save("runs"); }
   if (UNDO.settings != null) { S.settings.e1rm = JSON.parse(UNDO.settings); save("settings"); }
-  Object.entries(UNDO.sess).forEach(([id, v]) => { const o = JSON.parse(v); if (o) S.sessions[id] = o; else delete S.sessions[id]; save(id); });
+  Object.entries(UNDO.sess).forEach(([id, v]) => { const o = unholeSess(JSON.parse(v)); if (o) S.sessions[id] = o; else delete S.sessions[id]; save(id); });
   UNDO = null; closePanels(); ui.move = null; planChanged(); render(); toast("Undone.");
 }
 // show what's wrong: a pop-up, plus an outline on each box that needs changing, with the first one scrolled to
@@ -1428,9 +1432,9 @@ function weekTouched(id){ return daysFor(id).some(d => { const s = S.sessions[si
 // break / re-entry weeks with nothing logged that sit in front of a week you have logged (left by an older Ease back in)
 function misplacedBreaks(){
   const vis = schedVis(); let last = -1; vis.forEach((e, i) => { if (!e.brk && !e.reentry && weekTouched(e.id)) last = i; });
-  if (last < 0) return []; const lm = weekMonday(vis[last].id);
-  if (!lm || mondayOf(lm) <= mondayOf(todayDate())) return []; // only when logged training has been pushed onto a future date
-  return vis.filter((e, i) => i < last && (e.brk || e.reentry) && !weekTouched(e.id));
+  const all = schedAll(), stacked = new Set(vis.filter(e => e.reentry && !weekTouched(e.id) && e.copyOf != null && (all.find(x => x.id === e.copyOf) || {}).reentry).map(e => e.id)); // a re-entry week copied from another re-entry week: Ease back in tapped twice
+  const lm = last >= 0 && weekMonday(vis[last].id), pushed = lm && mondayOf(lm) > mondayOf(todayDate()); // logged training pushed onto a future date
+  return vis.filter((e, i) => stacked.has(e.id) || (pushed && i < last && (e.brk || e.reentry) && !weekTouched(e.id)));
 }
 // take out the misplaced weeks; a re-entry week you've already trained in is kept on the same dates, just after your other logged weeks
 function repairBreaks(){
@@ -1462,13 +1466,13 @@ function behindInfo(){
 }
 function behindBanner(){
   const mis = runMeta(RUNIDX.active).started && !isBuilder() ? misplacedBreaks() : [];
-  if (mis.length) { const n = mis.length; return `<div class="card back"><b>Your schedule has ${n} break or re-entry week${n === 1 ? "" : "s"} in front of training you've already logged.</b><div class="rx">That pushes your logged weeks onto future dates. Fixing it removes ${n === 1 ? "that week" : "those weeks"} (they have nothing logged), so your weeks go back to their real dates. Your logs aren't touched. If you're still behind afterwards, you'll get the option to ease back in again, worked out properly.</div><div class="edbtns"><button class="btn primary" data-k="bkfix">Fix my schedule</button></div></div>`; }
+  if (mis.length) { const n = mis.length; return `<div class="card back"><b>Your schedule has ${n} extra break or re-entry week${n === 1 ? "" : "s"} that shouldn't be there.</b><div class="rx">${n === 1 ? "It was" : "They were"} added by Ease back in before it was fixed, either in front of training you'd already logged or on top of a re-entry week you already had. Fixing it removes ${n === 1 ? "that week" : "those weeks"} (nothing is logged in ${n === 1 ? "it" : "them"}), so your weeks go back to the right dates. Your logs aren't touched. If you're still behind afterwards, you'll get the option to ease back in again, worked out properly.</div><div class="edbtns"><button class="btn primary" data-k="bkfix">Fix my schedule</button></div></div>`; }
   const B = behindInfo(); if (!B) return "";
   const ll = lastLoggedDate(), llTxt = ll ? ` Your last logged session was ${esc(ll.toLocaleDateString("en-GB", {weekday: "short", day: "numeric", month: "short"}))}.` : "";
   const wk = B.gap === 1 ? "a week" : `${B.gap} weeks`;
   if (B.never) return `<div class="card back"><b>Your run started ${wk} ago and nothing's logged yet.</b><div class="rx">Move the start to this week so week 1 lines up with today.</div><div class="edbtns"><button class="btn primary" data-k="bkstart">Start from this week</button><button class="btn text" data-k="bkdismiss">Not now</button></div></div>`;
-  return `<div class="card back"><b>Welcome back. You're ${wk} behind the plan.</b><div class="rx">Week ${B.pos} is where you left off.${llTxt} Easing back in adds a lighter re-entry week now, then picks up week ${B.pos} next week. Everything after moves back ${B.gap + 1} week${B.gap + 1 === 1 ? "" : "s"}, and nothing you've logged changes.${targetAfterNote(B.gap + 1)}</div>`
-    + `<div class="edbtns"><button class="btn primary" data-k="bkease">Ease back in</button><button class="btn" data-k="bkpick">Pick up week ${B.pos} now</button><button class="btn text" data-k="bkdismiss">Not now</button></div></div>`;
+  return `<div class="card back"><b>Welcome back. You're ${wk} behind the plan.</b>${B.R.reentry ? `<div class="rx">Week ${B.pos} is your lighter re-entry week.${llTxt} Doing it now moves it and everything after back ${wk}, and nothing you've logged changes.${targetAfterNote(B.gap)}</div>` : `<div class="rx">Week ${B.pos} is where you left off.${llTxt} Easing back in adds a lighter re-entry week now, then picks up week ${B.pos} next week. Everything after moves back ${B.gap + 1} week${B.gap + 1 === 1 ? "" : "s"}, and nothing you've logged changes.${targetAfterNote(B.gap + 1)}</div>`}`
+    + `<div class="edbtns">${B.R.reentry ? "" : `<button class="btn primary" data-k="bkease">Ease back in</button>`}<button class="btn${B.R.reentry ? " primary" : ""}" data-k="bkpick">${B.R.reentry ? "Do the re-entry week now" : `Pick up week ${B.pos} now`}</button><button class="btn text" data-k="bkdismiss">Not now</button></div></div>`;
 }
 // put break weeks (and a re-entry week) in front of the week you left off at, so it lands on the right date
 function insertBreaks(R, nBreak, reentry){
@@ -3035,7 +3039,7 @@ function addTemplates(tpls){
 }
 function replaceAll(P){
   const old = allDids();
-  RUNS = clone(P.runs); RUNIDX = clone(P.idx); TPLS = clone(P.tpls || {});
+  RUNS = clone(P.runs); RUNIDX = clone(P.idx); TPLS = clone(P.tpls || {}); unholeRuns();
   if (RUNIDX.videos != null) RUNIDX.videos = cleanVideos(RUNIDX.videos);
   Object.values(RUNS).forEach(R => { R.sessions = R.sessions || {}; R.settings = R.settings || {e1rm: {}, round: 2.5}; R.body = R.body || {bw: {}, bench: {}}; R.plan = R.plan || {edits: []}; normalizePlan(R.plan); if (R.plan.lifts != null) { const L = normLifts(R.plan.lifts); if (L) R.plan.lifts = L; else delete R.plan.lifts; } if (R.plan.videos != null) R.plan.videos = cleanVideos(R.plan.videos); });
   if (!RUNS[RUNIDX.active]) RUNIDX.active = Object.keys(RUNS)[0] || "main";
@@ -3384,7 +3388,7 @@ document.addEventListener("click", e => {
   if (b.dataset.k === "bkstart") { snapshot([]); const m = runMeta(RUNIDX.active); m.started = isoOf(mondayOf(todayDate())); save("runs"); planChanged(); closePanels(); ui.view = "train"; ui.w = schedVis()[0].id; const dl = daysFor(ui.w); if (dl.length) ui.d = dl[0].key; render(); window.scrollTo(0,0); toast("Week 1 now starts this week."); return; }
   if (b.dataset.k === "bkease" || b.dataset.k === "bkpick") {
     const B = behindInfo(); if (!B) return; snapshot([]);
-    insertBreaks(B.R, B.gap, b.dataset.k === "bkease");
+    insertBreaks(B.R, B.gap, b.dataset.k === "bkease" && !B.R.reentry);
     closePanels(); ui.view = "train"; const tw = weekOfDate(todayDate()) || B.R.id; ui.w = tw; const dl = daysFor(tw); if (dl.length) ui.d = (dl.find(x => !(S.sessions[sid(tw, x.key)] || {}).done) || dl[0]).key; render(); window.scrollTo(0,0);
     toast(b.dataset.k === "bkease" ? `Added a re-entry week this week. Week ${posOf(B.R.id)} starts next week.` : `Picked up where you left off. ${B.gap === 1 ? "The missed week is" : `The ${B.gap} missed weeks are`} now break weeks.`); return;
   }
@@ -3719,7 +3723,7 @@ async function connect(){
       if (k === "settings") { if (JSON.stringify(R.settings) !== JSON.stringify(data)) { R.settings = Object.assign({e1rm:{}, round:2.5}, data); changed = true; } }
       else if (k === "plan") { if (JSON.stringify(R.plan) !== JSON.stringify(data)) { R.plan = Object.assign({edits:[]}, data); if (normalizePlan(R.plan)) saveDid(did); if (R === S) { planVer++; EFF.clear(); } changed = true; } }
       else if (k === "body") { if (JSON.stringify(R.body) !== JSON.stringify(data)) { R.body = Object.assign({bw:{}, bench:{}}, data); changed = true; } }
-      else if (/^w\d+-\w+$/.test(k)) { if (JSON.stringify(R.sessions[k]) !== JSON.stringify(data)) { R.sessions[k] = Object.assign({sets:{}, notes:{}, results:{}, note:"", done:false}, data); changed = true; } }
+      else if (/^w\d+-\w+$/.test(k)) { if (JSON.stringify(R.sessions[k]) !== JSON.stringify(data)) { R.sessions[k] = unholeSess(Object.assign({sets:{}, notes:{}, results:{}, note:"", done:false}, clone(data))); changed = true; } }
     });
     if (!snap.metadata.fromCache) {
       if (first) {
