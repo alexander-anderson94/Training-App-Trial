@@ -1424,7 +1424,30 @@ function setBlockLength(b, n){
 // ---------- getting back on track after time off ----------
 function mondayOf(d){ const x = new Date(d); x.setHours(12, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; }
 function isoOf(d){ return new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); }
-function weekTouched(id){ return daysFor(id).some(d => { const s = S.sessions[sid(id, d.key)]; return s && (s.done || s.skipped); }); }
+function weekTouched(id){ return daysFor(id).some(d => { const s = S.sessions[sid(id, d.key)]; return s && (hasData(s) || s.skipped); }); }
+// break / re-entry weeks with nothing logged that sit in front of a week you have logged (left by an older Ease back in)
+function misplacedBreaks(){
+  const vis = schedVis(); let last = -1; vis.forEach((e, i) => { if (!e.brk && !e.reentry && weekTouched(e.id)) last = i; });
+  if (last < 0) return []; const lm = weekMonday(vis[last].id);
+  if (!lm || mondayOf(lm) <= mondayOf(todayDate())) return []; // only when logged training has been pushed onto a future date
+  return vis.filter((e, i) => i < last && (e.brk || e.reentry) && !weekTouched(e.id));
+}
+// take out the misplaced weeks; a re-entry week you've already trained in is kept on the same dates, just after your other logged weeks
+function repairBreaks(){
+  const mis = misplacedBreaks(); if (!mis.length) return 0; snapshot([]);
+  const vis0 = schedVis(), keep = vis0.filter((e, i) => e.reentry && weekTouched(e.id) && i < vis0.findIndex(x => x.id === mis[mis.length - 1].id) + 2).map(e => ({id: e.id, mon: mondayOf(weekMonday(e.id))}));
+  const ids = new Set(mis.map(e => e.id)); let sc = schedAll().map(e => Object.assign({}, e)); sc.forEach(e => { if (ids.has(e.id)) e.hidden = true; }); S.plan.schedule = sc; planChanged();
+  keep.forEach(k => {
+    const vis = schedVis(); let last = -1; vis.forEach((e, i) => { if (!e.brk && !e.reentry && weekTouched(e.id)) last = i; });
+    const kpos = vis.findIndex(e => e.id === k.id); if (last < 0 || kpos > last) return;
+    sc = schedAll().map(e => Object.assign({}, e)); const ent = sc.splice(sc.findIndex(e => e.id === k.id), 1)[0];
+    const after = vis[last].id; let at = sc.findIndex(e => e.id === after) + 1; sc.splice(at, 0, ent); S.plan.schedule = sc; planChanged();
+    const now = weekMonday(k.id), gap = now ? Math.round((k.mon - mondayOf(now)) / (7 * 864e5)) : 0;
+    if (gap > 0) { const e = schedVis().find(x => x.id === k.id); let wid = nextWeekId(); sc = schedAll().map(x => Object.assign({}, x)); at = sc.findIndex(x => x.id === k.id); sc.splice(at, 0, ...Array.from({length: gap}, () => ({id: wid++, src: e.src, block: e.block, brk: true}))); S.plan.schedule = sc; planChanged(); }
+  });
+  return mis.length;
+}
+function lastLoggedDate(){ let best = null; schedVis().forEach(e => daysFor(e.id).forEach(d => { const s = S.sessions[sid(e.id, d.key)]; if (s && hasData(s)) { const dt = dayDate(e.id, d.short); if (dt && (!best || dt > best)) best = dt; } })); return best; }
 // the week to pick up from: the first untouched week after the last one you trained in, if it's already in the past
 function behindInfo(){
   const m = runMeta(RUNIDX.active); if (!m.started || isBuilder()) return null;
@@ -1438,10 +1461,13 @@ function behindInfo(){
   return {R, gap, never: last < 0, pos: posOf(R.id)};
 }
 function behindBanner(){
+  const mis = runMeta(RUNIDX.active).started && !isBuilder() ? misplacedBreaks() : [];
+  if (mis.length) { const n = mis.length; return `<div class="card back"><b>Your schedule has ${n} break or re-entry week${n === 1 ? "" : "s"} in front of training you've already logged.</b><div class="rx">That pushes your logged weeks onto future dates. Fixing it removes ${n === 1 ? "that week" : "those weeks"} (they have nothing logged), so your weeks go back to their real dates. Your logs aren't touched. If you're still behind afterwards, you'll get the option to ease back in again, worked out properly.</div><div class="edbtns"><button class="btn primary" data-k="bkfix">Fix my schedule</button></div></div>`; }
   const B = behindInfo(); if (!B) return "";
+  const ll = lastLoggedDate(), llTxt = ll ? ` Your last logged session was ${esc(ll.toLocaleDateString("en-GB", {weekday: "short", day: "numeric", month: "short"}))}.` : "";
   const wk = B.gap === 1 ? "a week" : `${B.gap} weeks`;
   if (B.never) return `<div class="card back"><b>Your run started ${wk} ago and nothing's logged yet.</b><div class="rx">Move the start to this week so week 1 lines up with today.</div><div class="edbtns"><button class="btn primary" data-k="bkstart">Start from this week</button><button class="btn text" data-k="bkdismiss">Not now</button></div></div>`;
-  return `<div class="card back"><b>Welcome back. You're ${wk} behind the plan.</b><div class="rx">Week ${B.pos} is where you left off. Easing back in adds a lighter re-entry week now, then picks up week ${B.pos} next week. Everything after moves back ${B.gap + 1} week${B.gap + 1 === 1 ? "" : "s"}, and nothing you've logged changes.${targetAfterNote(B.gap + 1)}</div>`
+  return `<div class="card back"><b>Welcome back. You're ${wk} behind the plan.</b><div class="rx">Week ${B.pos} is where you left off.${llTxt} Easing back in adds a lighter re-entry week now, then picks up week ${B.pos} next week. Everything after moves back ${B.gap + 1} week${B.gap + 1 === 1 ? "" : "s"}, and nothing you've logged changes.${targetAfterNote(B.gap + 1)}</div>`
     + `<div class="edbtns"><button class="btn primary" data-k="bkease">Ease back in</button><button class="btn" data-k="bkpick">Pick up week ${B.pos} now</button><button class="btn text" data-k="bkdismiss">Not now</button></div></div>`;
 }
 // put break weeks (and a re-entry week) in front of the week you left off at, so it lands on the right date
@@ -3362,6 +3388,7 @@ document.addEventListener("click", e => {
     closePanels(); ui.view = "train"; const tw = weekOfDate(todayDate()) || B.R.id; ui.w = tw; const dl = daysFor(tw); if (dl.length) ui.d = (dl.find(x => !(S.sessions[sid(tw, x.key)] || {}).done) || dl[0]).key; render(); window.scrollTo(0,0);
     toast(b.dataset.k === "bkease" ? `Added a re-entry week this week. Week ${posOf(B.R.id)} starts next week.` : `Picked up where you left off. ${B.gap === 1 ? "The missed week is" : `The ${B.gap} missed weeks are`} now break weeks.`); return;
   }
+  if (b.dataset.k === "bkfix") { const n = repairBreaks(); if (!n) { render(); return; } fixWeek(); closePanels(); ui.view = "train"; const tw = weekOfDate(todayDate()); if (tw) { ui.w = tw; const dl = daysFor(tw); if (dl.length) ui.d = (dl.find(x => !hasData(S.sessions[sid(tw, x.key)])) || dl[0]).key; } render(); window.scrollTo(0,0); toast(`Removed ${n} misplaced week${n === 1 ? "" : "s"}. Your logged weeks are back on their dates.`); return; }
   if (b.dataset.k === "brkremove") { snapshot([]); const sc = schedAll().map(e => Object.assign({}, e)), e = sc.find(x => x.id === +b.dataset.id); if (e) e.hidden = true; S.plan.schedule = sc; planChanged(); fixWeek(); render(); toast("Break week removed. Later weeks move a week earlier."); return; }
   if (b.dataset.k === "tgack") { const T = targetInfo(), m = runMeta(RUNIDX.active); if (T) { m.targetAck = `${T.diff}|${T.date}|${T.last}`; save("runs"); } render(); return; }
   if (b.dataset.k === "tgfix") { snapshot([]); const r = alignTarget(+b.dataset.n); if (r.err) { undoArmed = false; flagError(r.err, [], "Can't line it up automatically."); return; } fixWeek(); render(); const T = targetInfo(); toast(T && T.diff === 0 ? `Lined up: your plan now finishes on the week of ${T.name}.` : "Plan adjusted."); return; }
