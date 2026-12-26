@@ -417,6 +417,14 @@ body.has-rest .toast{bottom:calc(92px + env(safe-area-inset-bottom,0px))}
 .lchips button[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:var(--surface)}.lchips button[aria-pressed="true"] small{color:inherit;opacity:.8}
 .lstick{position:sticky;bottom:calc(12px + env(safe-area-inset-bottom,0px))}.lstick .btn{width:100%;padding:14px}.lstick .btn:disabled{opacity:1;background:var(--line);border-color:var(--line);color:var(--muted)}
 .lradar{width:100%;max-width:400px;margin:0 auto;display:block}.lradar text{font-size:13px;font-weight:600;fill:var(--ink)}.lradar .v{font-weight:400;fill:var(--muted)}
+.lcarb{padding:9px 0;font-size:16px}
+.lmealset{display:grid;grid-template-columns:1fr 110px;gap:8px}.lmealset input,.lmealset select{width:100%;min-width:0;border:1px solid var(--line);background:var(--sunk);border-radius:8px;padding:9px 10px;font-size:16px;color:var(--ink)}
+.lmb{display:flex;flex-direction:column;gap:4px;min-width:0}.lmb2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.lmeal{border-top:1px solid var(--line);padding:9px 0}.lmeal:first-child{border-top:0;padding-top:0}.lmeal:last-child{padding-bottom:0}.lmeal .lrow{border:0;padding:0}
+.lnbtn{border:0;background:none;text-align:left;padding:0;font:inherit;color:inherit;min-height:44px}
+.lmealform{display:flex;flex-direction:column;gap:8px;padding:10px 0 4px}.lmac{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}.lmac .fld span{letter-spacing:0;text-transform:none;font-size:12px}.lmac input{padding:9px 6px;text-align:center}
+.lus{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px}.lus button{flex:none}
+.lwbars{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:4px;align-items:end}.lwbars div{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:11px;min-width:0}.lwbars i{width:100%;background:var(--accent);border-radius:3px 3px 0 0}.lwbars small{color:var(--muted)}
 .lnote{border-top:1px solid var(--line);padding-top:8px}.lnote>div{white-space:pre-wrap;overflow-wrap:anywhere;margin-top:2px}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
@@ -548,7 +556,7 @@ function emptyRun(){ const R = blankRun(); R.plan = emptyPlan(); return R; }
 let RUNS = {main: emptyRun()};
 let RUNIDX = {active: "main", list: [{id: "main", name: "", tpl: "", tplName: "No programme yet", seq: 1, started: "", created: ""}]};
 let TPLS = {};
-let LIFE = {habits: [], days: {}, goal: null, past: [], mod: 0}; // daily tracking, separate from runs
+let LIFE = {habits: [], days: {}, goal: null, past: [], food: null, mod: 0}; // daily tracking, separate from runs
 let EPOCH = 0; // which "start fresh" this device has seen
 let S = RUNS.main;
 let ui = {view:"train", w:1, d:"mon", notesOpen:{}, wuOpen:{}, move:null, edit:null};
@@ -2305,19 +2313,19 @@ const LLIB = [
   {id: "weight", name: "Bodyweight", area: "body", type: "log", unit: "kg", step: 0.1}
 ];
 function cleanLife(L){
-  const o = {habits: [], days: {}, goal: null, past: [], mod: 0};
+  const o = {habits: [], days: {}, goal: null, past: [], food: cleanFood(L && L.food), mod: 0};
   if (!L || typeof L !== "object") return o;
   const seen = new Set();
   (Array.isArray(L.habits) ? L.habits : []).forEach(x => {
     if (!x || !x.id || !x.name || seen.has(x.id)) return; seen.add(x.id);
-    const type = ["auto", "num", "max", "check", "log"].includes(x.type) ? x.type : "check", t = num(x.target);
+    const type = ["auto", "food", "num", "max", "check", "log"].includes(x.type) ? x.type : "check", t = num(x.target);
     const h = {id: String(x.id), name: String(x.name).slice(0, 40), area: LAREAS[x.area] ? x.area : "purpose", type, unit: String(x.unit || "").slice(0, 10), step: num(x.step) > 0 ? num(x.step) : 1, from: /^\d{4}-\d\d-\d\d$/.test(x.from) ? x.from : todayISO()};
     if (type === "num" || type === "max") h.target = t != null && t >= 0 ? t : 1;
     if (x.cum) h.cum = 1; if (x.off) h.off = 1;
-    if (type !== "auto" && type !== "log") { if (num(x.week) >= 1 && num(x.week) <= 6) h.week = Math.round(num(x.week)); else if (Array.isArray(x.days)) { const d = [...new Set(x.days.filter(n => Number.isInteger(n) && n >= 0 && n < 7))].sort(); if (d.length && d.length < 7) h.days = d; } }
+    if (!["auto", "food", "log"].includes(type)) { if (num(x.week) >= 1 && num(x.week) <= 6) h.week = Math.round(num(x.week)); else if (Array.isArray(x.days)) { const d = [...new Set(x.days.filter(n => Number.isInteger(n) && n >= 0 && n < 7))].sort(); if (d.length && d.length < 7) h.days = d; } }
     o.habits.push(h);
   });
-  Object.entries(L.days && typeof L.days === "object" ? L.days : {}).forEach(([k, d]) => { if (!/^\d{4}-\d\d-\d\d$/.test(k) || !d || typeof d !== "object") return; const n = {v: {}}; Object.entries(d.v || {}).forEach(([a, b]) => { if (b === true) n.v[a] = true; else if (typeof b === "number" && isFinite(b)) n.v[a] = b; }); ["mood", "energy"].forEach(f => { if (d[f] >= 1 && d[f] <= 5) n[f] = Math.round(d[f]); }); if (d.note) n.note = String(d.note); if (d.off) n.off = true; o.days[k] = n; });
+  Object.entries(L.days && typeof L.days === "object" ? L.days : {}).forEach(([k, d]) => { if (!/^\d{4}-\d\d-\d\d$/.test(k) || !d || typeof d !== "object") return; const n = {v: {}}; Object.entries(d.v || {}).forEach(([a, b]) => { if (b === true) n.v[a] = true; else if (typeof b === "number" && isFinite(b)) n.v[a] = b; }); ["mood", "energy"].forEach(f => { if (d[f] >= 1 && d[f] <= 5) n[f] = Math.round(d[f]); }); if (d.note) n.note = String(d.note); if (d.off) n.off = true; const fd = cleanMeals(d.food); if (fd) n.food = fd; o.days[k] = n; });
   const g = x => x && /^\d{4}-\d\d-\d\d$/.test(x.start) && num(x.len) >= 7 ? {name: String(x.name || "Reset").slice(0, 40), start: x.start, len: Math.min(366, Math.round(num(x.len)))} : null;
   o.goal = g(L.goal); o.past = (Array.isArray(L.past) ? L.past : []).map(g).filter(Boolean); o.mod = +L.mod || 0;
   return o;
@@ -2346,6 +2354,7 @@ function lifeVal(h, iso){ const d = LIFE.days[iso]; return d && d.v ? d.v[h.id] 
 function lifeMet(h, iso){
   const v = lifeVal(h, iso);
   if (h.type === "auto") return v === true || !!lifeTraining().done[iso];
+  if (h.type === "food") return foodMet(iso);
   if (h.type === "check") return v === true;
   if (typeof v !== "number") return false;
   return h.type === "log" ? true : h.type === "max" ? v <= h.target : v >= h.target;
@@ -2375,6 +2384,7 @@ function lifeAreas(a, b){ const o = {}; Object.keys(LAREAS).forEach(k => { const
 function lifeN(n){ return n >= 1000 ? Math.round(n).toLocaleString("en-GB") : String(Math.round(n * 100) / 100); }
 function lifeGoalText(h){
   if (h.type === "auto") return "From your training log";
+  if (h.type === "food") return "Protein and calories, from Food";
   if (h.type === "log") return `Record only${h.unit ? ` (${h.unit})` : ""}`;
   const when = h.week ? `${h.week}× a week` : h.days ? h.days.map(i => LDAYS[i]).join(", ") : "";
   const t = h.type === "check" ? "" : `${h.type === "max" ? "Up to " : ""}${lifeN(h.target)}${h.unit ? " " + h.unit : ""}`;
@@ -2417,19 +2427,20 @@ function lifeRow(h, iso){
     const T = lifeTraining(), pl = T.plan[iso] || [], dn = T.done[iso];
     sub = dn ? `${dn} session${dn === 1 ? "" : "s"} logged` : v === true ? "Other training" : pl.length ? pl[0].title + (pl[0].opt ? " (optional)" : "") : "Nothing planned";
     if (!dn && pl.length && v !== true) ctl = `<button class="btn lopen" data-k="lopen" data-w="${pl[0].w}" data-d="${esc(pl[0].d)}">Open</button>`;
-  } else if (h.week) { const mon = isoAdd(iso, -isoDow(iso)); let n = 0; for (let i = 0; i < 7; i++) if (lifeMet(h, isoAdd(mon, i))) n++; sub = `${h.type === "check" ? "" : lifeGoalText(h).split(" · ")[0] + " · "}${n} of ${h.week} this week`; }
+  } else if (h.type === "food") { const T = foodTot(iso), F = LIFE.food; sub = !F ? "No targets set" : T.n ? `${lifeN(T.kcal)} of ${lifeN(F.kcal)} kcal · ${T.p} of ${F.p} g protein` : "Nothing logged yet"; ctl = `<button class="btn lopen" data-k="ltab" data-t="food" data-keep="1">Open</button>`; }
+  else if (h.week) { const mon = isoAdd(iso, -isoDow(iso)); let n = 0; for (let i = 0; i < 7; i++) if (lifeMet(h, isoAdd(mon, i))) n++; sub = `${h.type === "check" ? "" : lifeGoalText(h).split(" · ")[0] + " · "}${n} of ${h.week} this week`; }
   else if (h.days && !h.days.includes(isoDow(iso))) sub += " · not due";
   if (h.type === "num" || h.type === "max" || h.type === "log") ctl = `<input class="lnum" id="lv-${esc(h.id)}" data-k="lval" data-id="${esc(h.id)}" inputmode="decimal" autocomplete="off" aria-label="${esc(h.name)}${h.unit ? " in " + esc(h.unit) : ""}" placeholder="${h.target != null ? lifeN(h.target).replace(/,/g, "") : "–"}" value="${typeof v === "number" ? v : ""}">${h.type === "log" ? "" : `<button class="ladd" data-k="ladd" data-id="${esc(h.id)}" aria-label="Add ${lifeN(h.step)} ${esc(h.unit)} to ${esc(h.name)}">+</button>`}`;
-  const over = h.type === "max" && typeof v === "number" && !met, locked = h.type === "auto" && lifeTraining().done[iso];
+  const over = h.type === "max" && typeof v === "number" && !met, locked = h.type === "food" || h.type === "auto" && lifeTraining().done[iso];
   return `<div class="lrow${met ? " met" : ""}" data-row="${esc(h.id)}"><div class="lname"><b>${esc(h.name)}</b><span class="rx">${esc(sub)}${over ? ` · over` : ""}</span></div>${ctl}${h.type === "log" ? "" : `<button class="ltick" data-k="ltick" data-id="${esc(h.id)}" aria-pressed="${met}" aria-label="${esc(h.name)} done"${locked ? " disabled" : ""}>✓</button>`}</div>`;
 }
 function lifeScoreHtml(iso){ if (lifeOff(iso)) return `<b>Day off</b><span class="rx">Doesn't count for or against you.</span>`; const s = lifeScore(iso); return `<b>${s.met} of ${s.due} done</b><div class="lbar"><i style="width:${Math.round((s.pct || 0) * 100)}%"></i></div>`; }
+function lifeWeek(iso){ const t = todayISO(), mon = isoAdd(iso, -isoDow(iso)); return `<div class="lweek"><button class="nav" data-k="lgo" data-iso="${isoAdd(iso, -7)}" aria-label="Previous week">‹</button>${LDAYS.map((n, i) => { const x = isoAdd(mon, i); return `<button class="lday" data-k="lgo" data-iso="${x}" aria-pressed="${x === iso}"${x > t ? " disabled" : ""}><span>${n}</span>${lifeCell(x, +x.slice(8))}</button>`; }).join("")}<button class="nav" data-k="lgo" data-iso="${isoAdd(iso, 7) > t ? t : isoAdd(iso, 7)}" aria-label="Next week"${iso === t || isoAdd(mon, 7) > t ? " disabled" : ""}>›</button></div>`; }
+function lifeDayHead(iso){ const t = todayISO(), label = iso === t ? "Today" : iso === isoAdd(t, -1) ? "Yesterday" : new Date(iso + "T12:00:00").toLocaleDateString("en-GB", {weekday: "long"}); return `<div class="lhead"><h2 class="ltitle">${label} <span class="rx">${fmtDate(iso)}</span></h2>${iso !== t ? `<button class="btn" data-k="lgo" data-iso="${t}">Today</button>` : ""}</div>`; }
 function lifeToday(){
-  const iso = lifeDate(), t = todayISO(), D = LIFE.days[iso] || {v: {}}, mon = isoAdd(iso, -isoDow(iso)), hs = lifeOn();
-  const label = iso === t ? "Today" : iso === isoAdd(t, -1) ? "Yesterday" : new Date(iso + "T12:00:00").toLocaleDateString("en-GB", {weekday: "long"});
+  const iso = lifeDate(), t = todayISO(), D = LIFE.days[iso] || {v: {}}, hs = lifeOn();
   let h = goalCard(false);
-  h += `<div class="lweek"><button class="nav" data-k="lgo" data-iso="${isoAdd(iso, -7)}" aria-label="Previous week">‹</button>${LDAYS.map((n, i) => { const x = isoAdd(mon, i); return `<button class="lday" data-k="lgo" data-iso="${x}" aria-pressed="${x === iso}"${x > t ? " disabled" : ""}><span>${n}</span>${lifeCell(x, +x.slice(8))}</button>`; }).join("")}<button class="nav" data-k="lgo" data-iso="${isoAdd(iso, 7) > t ? t : isoAdd(iso, 7)}" aria-label="Next week"${iso === t || isoAdd(mon, 7) > t ? " disabled" : ""}>›</button></div>`;
-  h += `<div class="lhead"><h2 class="ltitle">${label} <span class="rx">${fmtDate(iso)}</span></h2>${iso !== t ? `<button class="btn" data-k="lgo" data-iso="${t}">Today</button>` : ""}</div>`;
+  h += lifeWeek(iso) + lifeDayHead(iso);
   h += `<div class="card lscore" id="lscore">${lifeScoreHtml(iso)}</div>`;
   h += hs.length ? `<div class="card llist">${hs.map(x => lifeRow(x, iso)).join("")}</div>` : `<div class="card"><div class="empty">You're not tracking anything at the moment.</div><div class="edbtns"><button class="btn primary" data-k="ltab" data-t="habits">Add something</button></div></div>`;
   const scale = (f, n, lo, hi) => `<div class="lscale"><span>${n}</span><div role="group" aria-label="${n}, 1 ${lo} to 5 ${hi}">${[1, 2, 3, 4, 5].map(i => `<button data-k="lscale" data-f="${f}" data-n="${i}" aria-pressed="${D[f] === i}">${i}</button>`).join("")}</div><small>${lo} to ${hi}</small></div>`;
@@ -2446,13 +2457,13 @@ function lifeRadar(now, was){
 }
 function lifeLink(){
   const t = todayISO(), out = []; const ds = Object.keys(LIFE.days).filter(d => d <= t && LIFE.days[d].energy).slice(-120);
-  lifeOn().forEach(h => { if (h.type === "log") return; const y = [], n = []; ds.forEach(d => { if (d < h.from) return; const m = lifeMet(h, d); if (h.type !== "auto" && h.type !== "check" && typeof lifeVal(h, d) !== "number") return; (m ? y : n).push(LIFE.days[d].energy); }); if (y.length < 7 || n.length < 7) return; const av = a => a.reduce((x, z) => x + z, 0) / a.length, diff = av(y) - av(n); if (Math.abs(diff) >= 0.5) out.push({h, y: av(y), n: av(n), diff}); });
+  lifeOn().forEach(h => { if (h.type === "log") return; const y = [], n = []; ds.forEach(d => { if (d < h.from) return; const m = lifeMet(h, d); if (h.type === "food" ? !foodTot(d).n : h.type !== "auto" && h.type !== "check" && typeof lifeVal(h, d) !== "number") return; (m ? y : n).push(LIFE.days[d].energy); }); if (y.length < 7 || n.length < 7) return; const av = a => a.reduce((x, z) => x + z, 0) / a.length, diff = av(y) - av(n); if (Math.abs(diff) >= 0.5) out.push({h, y: av(y), n: av(n), diff}); });
   out.sort((a, b) => Math.abs(b.diff) - Math.abs(a.diff));
   return out.slice(0, 2).map(o => `<div class="rx" style="color:var(--ink)">On days you hit <b>${esc(o.h.name)}</b>, your energy averaged ${fmt(o.y)}, against ${fmt(o.n)} on days you didn't.</div>`).join("");
 }
 function lifeTrends(){
   const t = todayISO(), a = isoAdd(t, -27), hs = lifeOn(), now = lifeAreas(a, t), was = lifeAreas(isoAdd(t, -55), isoAdd(t, -28));
-  let h = LIFE.goal ? goalCard(true) : "";
+  let h = (LIFE.goal ? goalCard(true) : "") + foodTrend();
   const rad = lifeRadar(now, was); h += `<div class="card"><h3 class="lh3">Balance</h3>${rad || `<div class="empty">Track things in at least three areas for a day or two and your balance shows here.</div>`}</div>`;
   h += `<div class="card"><h3 class="lh3">Last 4 weeks</h3>`;
   hs.forEach(x => {
@@ -2466,16 +2477,17 @@ function lifeTrends(){
   return h;
 }
 function habitForm(){
-  const F = ui.life.edit, numeric = F.type === "num" || F.type === "max", types = [["check", "Tick when done"], ["num", "At least a number"], ["max", "No more than a number"], ["log", "Just record a number"]];
-  let h = `<div class="card" id="lform"><h3 class="lh3">${F.isNew ? "Add your own" : "Edit " + esc(F.orig)}</h3><div class="fgrid"><label class="fld wide"><span>Name</span><input id="lh-name" data-k="lhf" data-f="name" maxlength="40" value="${esc(F.name)}"></label><label class="fld${F.type === "auto" ? " wide" : ""}"><span>Area</span><select data-k="lhf" data-f="area">${Object.entries(LAREAS).map(([k, n]) => `<option value="${k}"${F.area === k ? " selected" : ""}>${n}</option>`).join("")}</select></label>`;
-  if (F.type !== "auto") h += `<label class="fld"><span>How it's tracked</span><select data-k="lhf" data-f="type">${types.map(([k, n]) => `<option value="${k}"${F.type === k ? " selected" : ""}>${n}</option>`).join("")}</select></label>`;
+  const F = ui.life.edit, au = F.type === "auto" || F.type === "food", numeric = F.type === "num" || F.type === "max", types = [["check", "Tick when done"], ["num", "At least a number"], ["max", "No more than a number"], ["log", "Just record a number"]];
+  let h = `<div class="card" id="lform"><h3 class="lh3">${F.isNew ? "Add your own" : "Edit " + esc(F.orig)}</h3><div class="fgrid"><label class="fld wide"><span>Name</span><input id="lh-name" data-k="lhf" data-f="name" maxlength="40" value="${esc(F.name)}"></label><label class="fld${au ? " wide" : ""}"><span>Area</span><select data-k="lhf" data-f="area">${Object.entries(LAREAS).map(([k, n]) => `<option value="${k}"${F.area === k ? " selected" : ""}>${n}</option>`).join("")}</select></label>`;
+  if (!au) h += `<label class="fld"><span>How it's tracked</span><select data-k="lhf" data-f="type">${types.map(([k, n]) => `<option value="${k}"${F.type === k ? " selected" : ""}>${n}</option>`).join("")}</select></label>`;
   if (numeric) h += `<label class="fld"><span>${F.type === "max" ? "Limit" : "Target"}</span><input id="lh-target" inputmode="decimal" data-k="lhf" data-f="target" value="${esc(F.target ?? "")}"></label>`;
   if (numeric || F.type === "log") h += `<label class="fld"><span>Unit</span><input data-k="lhf" data-f="unit" maxlength="10" placeholder="min, h, km" value="${esc(F.unit || "")}"></label>`;
   if (numeric) h += `<label class="fld"><span>The + button adds</span><input id="lh-step" inputmode="decimal" data-k="lhf" data-f="step" value="${esc(F.step ?? "")}"></label>`;
-  if (F.type !== "auto" && F.type !== "log") h += `<label class="fld"><span>How often</span><select data-k="lhf" data-f="freq"><option value="all"${F.freq === "all" ? " selected" : ""}>Every day</option><option value="days"${F.freq === "days" ? " selected" : ""}>On set days</option>${[1, 2, 3, 4, 5, 6].map(n => `<option value="${n}"${F.freq === String(n) ? " selected" : ""}>${n}× a week, any day</option>`).join("")}</select></label>`;
+  if (!au && F.type !== "log") h += `<label class="fld"><span>How often</span><select data-k="lhf" data-f="freq"><option value="all"${F.freq === "all" ? " selected" : ""}>Every day</option><option value="days"${F.freq === "days" ? " selected" : ""}>On set days</option>${[1, 2, 3, 4, 5, 6].map(n => `<option value="${n}"${F.freq === String(n) ? " selected" : ""}>${n}× a week, any day</option>`).join("")}</select></label>`;
   h += `</div>`;
-  if (F.freq === "days" && F.type !== "auto" && F.type !== "log") h += `<div class="ldays" id="lh-days" role="group" aria-label="Days">${LDAYS.map((n, i) => `<button data-k="lhday" data-n="${i}" aria-pressed="${F.days.includes(i)}">${n}</button>`).join("")}</div>`;
+  if (F.freq === "days" && !au && F.type !== "log") h += `<div class="ldays" id="lh-days" role="group" aria-label="Days">${LDAYS.map((n, i) => `<button data-k="lhday" data-n="${i}" aria-pressed="${F.days.includes(i)}">${n}</button>`).join("")}</div>`;
   if (F.type === "auto") h += `<div class="hint">Ticks itself when you log a session in the app. You can also tick it by hand for training you did elsewhere.</div>`;
+  if (F.type === "food") h += `<div class="hint">Ticks itself when you reach 90% of your protein and your calories are close to target. Change the targets in the Food tab.</div>`;
   return h + `<div class="edbtns"><button class="btn primary" data-k="lhsave">Save</button>${F.isNew ? "" : `<button class="btn" data-k="lhstop">Stop tracking</button>`}<button class="btn text" data-k="lhcancel">Cancel</button></div></div>`;
 }
 function lifeHabits(){
@@ -2489,11 +2501,136 @@ function lifeHabits(){
   if (off.length) h += `<div class="card llist"><h3 class="lh3">Not tracking now</h3>${off.map(x => `<div class="lrow"><div class="lname"><b>${esc(x.name)}</b><span class="rx">Its history is kept</span></div><button class="btn" data-k="lhback" data-id="${esc(x.id)}">Resume</button><button class="btn${ui.life.del === x.id ? " danger" : ""}" data-k="lhdel" data-id="${esc(x.id)}">${ui.life.del === x.id ? "Tap to delete" : "Delete"}</button></div>`).join("")}</div>`;
   return h;
 }
+// ---------- food: daily macro targets split across meals ----------
+// LIFE.food: {kcal, p, f, aim, from, meals: [{name, size}]}; carbs are whatever calories are left. A day's log is D.food[key] = {p, c, f, kcal, name, est, plan, skip}
+const FSIZE = {s: ["Small", 0.8], m: ["Normal", 1], l: ["Big", 1.2]}, FMIN = 1500;
+const FNAMES = {2: ["Lunch", "Dinner"], 3: ["Breakfast", "Lunch", "Dinner"], 4: ["Breakfast", "Lunch", "Dinner", "Snack"], 5: ["Breakfast", "Morning snack", "Lunch", "Afternoon snack", "Dinner"], 6: ["Breakfast", "Morning snack", "Lunch", "Afternoon snack", "Dinner", "Evening snack"]};
+function foodMeals(n){ return FNAMES[n].map(x => ({name: x, size: /snack/i.test(x) ? "s" : x === "Dinner" ? "l" : "m"})); }
+function cleanFood(F){
+  if (!F || typeof F !== "object") return null; const k = num(F.kcal), p = num(F.p), f = num(F.f); if (!(k >= FMIN && k <= 8000 && p > 0 && f > 0) || k - 4 * p - 9 * f < 0) return null;
+  const m = (Array.isArray(F.meals) ? F.meals : []).filter(x => x && x.name).slice(0, 6).map(x => ({name: String(x.name).slice(0, 24), size: FSIZE[x.size] ? x.size : "m"}));
+  const iso = x => /^\d{4}-\d\d-\d\d$/.test(x) ? x : null;
+  return {kcal: Math.round(k), p: Math.round(p), f: Math.round(f), aim: F.aim === "hold" ? "hold" : "lose", from: iso(F.from) || todayISO(), adj: iso(F.adj), meals: m.length >= 2 ? m : foodMeals(3)};
+}
+function cleanMeals(o){ const out = {}; Object.entries(o && typeof o === "object" ? o : {}).forEach(([k, e]) => { if (!/^(\d|x\d{1,2})$/.test(k) || !e || typeof e !== "object") return; if (e.skip) { out[k] = {skip: true}; return; } const n = {}; for (const f of ["p", "c", "f", "kcal"]) { const v = num(e[f]); if (v == null || v < 0) return; n[f] = Math.round(v); } if (e.name) n.name = String(e.name).slice(0, 40); if (e.est) n.est = true; if (e.plan) n.plan = true; out[k] = n; }); return Object.keys(out).length ? out : null; }
+function foodCarbs(F){ return Math.max(0, Math.round((F.kcal - 4 * F.p - 9 * F.f) / 4)); }
+function foodLog(iso){ return (LIFE.days[iso] || {}).food || {}; }
+function foodTot(iso){ const t = {p: 0, c: 0, f: 0, kcal: 0, n: 0}; Object.values(foodLog(iso)).forEach(e => { if (e.skip) return; t.n++; ["p", "c", "f", "kcal"].forEach(k => t[k] += e[k]); }); return t; }
+// a day is hit when protein is there and calories are close, in either direction
+function foodMet(iso){ const F = LIFE.food, t = foodTot(iso); return !!(F && t.n && t.p >= F.p * 0.9 && t.kcal >= F.kcal * 0.85 && t.kcal <= F.kcal * 1.1); }
+// split what's left of the day across the meals not logged yet, by size. No meal shrinks below 60% or grows past 160% of its usual share
+function foodSplit(iso){
+  const F = LIFE.food, L = foodLog(iso), T = foodTot(iso), W = F.meals.map(m => FSIZE[m.size][1]), sum = W.reduce((a, b) => a + b, 0), open = F.meals.map((m, i) => i).filter(i => !L[i]), wo = open.reduce((a, i) => a + W[i], 0), out = {}; let lim = "";
+  open.forEach(i => {
+    const base = W[i] / sum, k0 = F.kcal * base, p0 = F.p * base; let k = (F.kcal - T.kcal) * W[i] / wo, p = (F.p - T.p) * W[i] / wo, f = (F.f - T.f) * W[i] / wo;
+    if (k < k0 * 0.6) { k = k0 * 0.6; lim = "low"; } else if (k > k0 * 1.6) { k = k0 * 1.6; lim = "high"; }
+    p = Math.min(Math.max(p, p0 * 0.6), p0 * 1.6, k * 0.6 / 4); f = Math.min(Math.max(f, 0), Math.max(0, (k - 4 * p) * 0.8) / 9);
+    p = Math.round(p); f = Math.round(f); const c = Math.max(0, Math.round((k - 4 * p - 9 * f) / 4)); out[i] = {p, f, c, kcal: 4 * p + 4 * c + 9 * f};
+  });
+  return {meals: out, lim};
+}
+function foodLine(x){ return `${x.p} g protein · ${x.c} g carbs · ${x.f} g fat`; }
+function foodScale(x){ const r = n => Math.round(n / 5) * 5, a = r(x.p / 0.31), b = r(Math.max(0, x.c) / 0.28); return `For scale: the protein in about ${a} g of cooked chicken breast${b >= 20 ? `, and the carbs in about ${b} g of cooked rice` : ""}.`; }
+function foodUsuals(){ const seen = new Map(); Object.keys(LIFE.days).sort().reverse().forEach(d => Object.values(foodLog(d)).forEach(e => { if (e.name && !seen.has(e.name.toLowerCase())) seen.set(e.name.toLowerCase(), e); })); return [...seen.values()].slice(0, 12); }
+function foodAvg(a, b){ let n = 0, k = 0, p = 0, met = 0; for (let d = a; d <= b; d = isoAdd(d, 1)) { const t = foodTot(d); if (!t.n || (d === todayISO() && !foodMet(d))) continue; n++; k += t.kcal; p += t.p; if (foodMet(d)) met++; } return {n, met, kcal: n ? k / n : null, p: n ? p / n : null}; }
+function foodForm(){
+  const F = ui.life.food;
+  return `<div class="card"><h3 class="lh3">${LIFE.food ? "Your targets" : "Set your daily targets"}</h3><div class="rx">Enter calories, protein and fat. Carbs are whatever's left.</div><div class="fgrid"><label class="fld"><span>Calories a day</span><input id="lf-kcal" inputmode="numeric" data-k="lff" data-f="kcal" value="${esc(F.kcal)}"></label><label class="fld"><span>Protein (g)</span><input id="lf-p" inputmode="numeric" data-k="lff" data-f="p" value="${esc(F.p)}"></label><label class="fld"><span>Fat (g)</span><input id="lf-f" inputmode="numeric" data-k="lff" data-f="f" value="${esc(F.f)}"></label><div class="fld"><span>Carbs</span><b class="lcarb" id="lf-c">${foodFormCarbs(F)}</b></div><label class="fld"><span>Goal</span><select data-k="lff" data-f="aim"><option value="lose"${F.aim === "lose" ? " selected" : ""}>Lose weight</option><option value="hold"${F.aim === "hold" ? " selected" : ""}>Stay about the same</option></select></label><label class="fld"><span>Count it from</span><input id="lf-from" type="date" data-k="lff" data-f="from" value="${esc(F.from)}"></label><label class="fld wide"><span>Meals a day</span><select data-k="lff" data-f="n">${[2, 3, 4, 5, 6].map(n => `<option value="${n}"${F.meals.length === n ? " selected" : ""}>${n}</option>`).join("")}</select></label></div>`
+    + F.meals.map((m, i) => `<div class="lmealset"><input aria-label="Meal ${i + 1} name" id="lf-m${i}" data-k="lfm" data-i="${i}" data-f="name" maxlength="24" value="${esc(m.name)}"><select aria-label="Meal ${i + 1} size" data-k="lfm" data-i="${i}" data-f="size">${Object.entries(FSIZE).map(([k, x]) => `<option value="${k}"${m.size === k ? " selected" : ""}>${x[0]}</option>`).join("")}</select></div>`).join("")
+    + `<div class="hint">Saving also adds Food and Bodyweight to your daily log.</div><div class="edbtns"><button class="btn primary" data-k="lfsave">Save</button>${LIFE.food ? `<button class="btn text" data-k="lfcancel">Cancel</button>` : ""}</div></div>`;
+}
+function foodFormCarbs(F){ const k = num(F.kcal), p = num(F.p), f = num(F.f); if (k == null || p == null || f == null) return "–"; const c = Math.round((k - 4 * p - 9 * f) / 4); return c < 0 ? "Too few calories" : c + " g"; }
+function mealForm(k, t){
+  const M = ui.life.meal, u = foodUsuals(), x = (f, n) => `<label class="fld"><span>${n}</span><input id="lm-${f}" inputmode="numeric" data-k="lmf" data-f="${f}" placeholder="${t ? t[f] : ""}" value="${esc(M.d[f])}"></label>`;
+  return `<div class="lmealform" id="lmealform">${t ? `<div class="rx">${esc(foodScale(t))}</div>` : ""}${u.length ? `<div class="lchips lus">${u.map((e, i) => `<button data-k="lmuse" data-i="${i}">${esc(e.name)}<small>${e.kcal} kcal · ${e.p} g protein</small></button>`).join("")}</div>` : ""}<label class="fld"><span>What was it? (optional, saves it to reuse)</span><input id="lm-name" data-k="lmf" data-f="name" maxlength="40" value="${esc(M.d.name)}"></label><div class="lmac">${x("kcal", "Calories")}${x("p", "Protein g")}${x("c", "Carbs g")}${x("f", "Fat g")}</div><div class="hint">Calories and protein are enough. If you leave carbs and fat blank, the app estimates them.</div><div class="edbtns"><button class="btn primary" data-k="lmsave">Save</button>${foodLog(lifeDate())[k] ? `<button class="btn" data-k="lmclear">Clear</button>` : t ? `<button class="btn" data-k="lmskip">Skipped it</button>` : ""}<button class="btn text" data-k="lmcancel">Cancel</button></div>${t ? `<button class="addnote" data-k="lmshare">Send this target to whoever's cooking</button>` : ""}</div>`;
+}
+function lifeFood(){
+  const F = LIFE.food, L = ui.life; if (!F || L.food) { if (!L.food) L.food = {kcal: "", p: "", f: "", aim: "lose", from: todayISO(), meals: foodMeals(4)}; return foodForm(); }
+  const iso = lifeDate(), T = foodTot(iso), S0 = foodSplit(iso), log = foodLog(iso), C = foodCarbs(F), bar = (n, v, t, u) => `<div class="lmb"><div class="lhead"><span>${n}</span><span><b>${lifeN(v)}</b> <span class="rx">of ${lifeN(t)}${u}</span></span></div><div class="lbar"><i style="width:${Math.min(100, Math.round(v / t * 100) || 0)}%"></i></div></div>`;
+  let h = lifeWeek(iso) + lifeDayHead(iso);
+  if (iso < F.from) h += `<div class="rx">Practice for now. Your targets start counting on ${fmtDate(F.from)}.</div>`;
+  h += `<div class="card">${bar("Calories", T.kcal, F.kcal, "")}${bar("Protein", T.p, F.p, " g")}<div class="lmb2">${bar("Carbs", T.c, C, " g")}${bar("Fat", T.f, F.f, " g")}</div></div>`;
+  const row = (k, name, t) => { const e = log[k], open = L.meal && L.meal.k === k; return `<div class="lmeal"><div class="lrow${e && !e.skip ? " met" : ""}"><button class="lname lnbtn" data-k="lmopen" data-m="${k}" aria-expanded="${!!open}"><b>${esc(name)}${e && e.name ? ` <span class="rx" style="display:inline">${esc(e.name)}</span>` : ""}</b><span class="rx">${e ? e.skip ? "Skipped" : `${e.est ? "about " : ""}${e.kcal} kcal · ${foodLine(e)}` : `${t.kcal} kcal · ${foodLine(t)}`}</span></button>${e && e.skip ? "" : `<button class="ltick" data-k="lmtick" data-m="${k}" aria-pressed="${!!e}" aria-label="${e ? "Edit" : "Had"} ${esc(name)}${e ? "" : " as planned"}">✓</button>`}</div>${open ? mealForm(k, e ? null : t) : ""}</div>`; };
+  h += `<div class="card llist">${F.meals.map((m, i) => row(String(i), m.name, S0.meals[i])).join("")}${Object.keys(log).filter(k => k[0] === "x" || +k >= F.meals.length).map(k => row(k, "Extra")).join("")}${L.meal && L.meal.k[0] === "x" && !log[L.meal.k] ? `<div class="lmeal"><div class="lrow"><div class="lname"><b>Extra</b></div></div>${mealForm(L.meal.k, null)}</div>` : ""}</div>`;
+  if (S0.lim === "low") h += `<div class="rx">You're ahead of plan today, but don't skip or shrink the next meal much. One day makes very little difference.</div>`;
+  h += `<div class="rx">Tap ✓ if a meal matched its target, or tap its name to enter what you had. The meals you haven't logged adjust to fit what's left.</div><div class="edbtns"><button class="btn" data-k="lmextra">Add something else</button><button class="btn text" data-k="lfedit">Change targets</button></div>`;
+  return h;
+}
+function weightAvg(end){ let s = 0, n = 0; for (let i = 0; i < 7; i++) { const v = ((LIFE.days[isoAdd(end, -i)] || {}).v || {}).weight; if (typeof v === "number") { s += v; n++; } } return n ? {v: s / n, n} : null; }
+function foodTrend(){
+  const t = todayISO(), F = LIFE.food, a = weightAvg(t), w = weightAvg(isoAdd(t, -7)), o = weightAvg(isoAdd(t, -21)); let h = "";
+  const sg = (x, y) => `${x < -0.049 ? "down " : x > 0.049 ? "up " : ""}${Math.abs(x) < 0.05 ? "no change" : fmt(Math.abs(x)) + " kg"}${y}`;
+  if (a) {
+    const weeks = Array.from({length: 8}, (_, i) => weightAvg(isoAdd(t, -7 * (7 - i)))), vs = weeks.filter(Boolean).map(x => x.v), lo = Math.min(...vs), hi = Math.max(...vs), pad = Math.max(1, (hi - lo) * 0.2);
+    h += `<div class="card"><h3 class="lh3">Bodyweight</h3><div class="lbig">${fmt(a.v)} kg</div><div class="rx">Average of the last 7 days (${a.n} weigh-in${a.n === 1 ? "" : "s"})${w ? `, ${sg(a.v - w.v, " on the week before")}` : ""}.</div>`;
+    if (vs.length > 1) h += `<div class="lwbars" role="img" aria-label="Weekly average weight">${weeks.map((x, i) => `<div><span>${x ? fmt(x.v) : ""}</span><i style="height:${x ? Math.round(8 + 60 * (x.v - lo + pad / 2) / (hi - lo + pad)) : 0}px"></i><small>${i === 7 ? "Now" : `${7 - i}w`}</small></div>`).join("")}</div>`;
+    if (F && F.aim === "lose" && o && a.n >= 3 && o.n >= 3 && isoDiff(F.from, t) >= 21 && isoDiff(F.adj || F.from, t) >= 14) {
+      const rate = (o.v - a.v) / 3, A = foodAvg(isoAdd(t, -21), isoAdd(t, -1)), pct = rate / a.v; let msg = "", to = 0;
+      if (rate < 0.5) { if (A.met < 13) msg = `You hit your food targets on ${A.met} of the last 21 days. Get that steadier before cutting calories.`; else if (F.kcal - 150 >= FMIN) { to = F.kcal - 150; msg = "That's slower than 0.5 kg a week, and you've been hitting your targets, so a small cut makes sense."; } else msg = "That's slower than 0.5 kg a week, but your calories are already low. More steps is a better next move than eating less."; }
+      else if (rate > 1 && pct > 0.009) { to = F.kcal + 150; msg = "That's faster than 1 kg a week. Eating a little more will protect your muscle and your training."; }
+      else msg = "That's right on track. Change nothing.";
+      h += `<div class="rx" style="color:var(--ink)">Over the last 3 weeks: ${rate >= 0.05 ? `losing about ${fmt(rate)} kg a week` : rate <= -0.05 ? `gaining about ${fmt(-rate)} kg a week` : "holding steady"}. ${msg}</div>${to ? `<div class="edbtns"><button class="btn primary" data-k="lfadj" data-n="${to}">Change to ${lifeN(to)} calories</button></div>` : ""}`;
+    }
+    h += `</div>`;
+  }
+  if (F) { const A = foodAvg(isoAdd(t, -6), t); if (A.n) h += `<div class="card"><h3 class="lh3">Food, last 7 days</h3><div class="lhead"><span>Average calories</span><b>${lifeN(Math.round(A.kcal))} <span class="rx">of ${lifeN(F.kcal)}</span></b></div><div class="lhead"><span>Average protein</span><b>${Math.round(A.p)} g <span class="rx">of ${F.p} g</span></b></div><div class="rx">From ${A.n} logged day${A.n === 1 ? "" : "s"}. ${A.met} hit both.</div></div>`; }
+  return h;
+}
+function mealPut(k, e){ const iso = lifeDate(), D = lifeDay(iso); D.food = D.food || {}; if (e) D.food[k] = e; else delete D.food[k]; if (!Object.keys(D.food).length) delete D.food; lifeSave(); }
+function foodClick(b){
+  const k = b.dataset.k, L = ui.life, iso = lifeDate(), F = LIFE.food;
+  if (k === "lfedit") { L.food = Object.assign(clone(F), {kcal: String(F.kcal), p: String(F.p), f: String(F.f)}); render(); window.scrollTo(0, 0); return true; }
+  if (k === "lfcancel") { L.food = null; render(); return true; }
+  if (k === "lfsave") {
+    const D = L.food, kc = num(D.kcal), p = num(D.p), f = num(D.f);
+    if (!(kc >= FMIN)) { flagError(kc ? `The app won't set less than ${lifeN(FMIN)} calories. For anything lower, talk to your GP or a dietitian.` : "Enter your daily calories.", ["lf-kcal"]); return true; }
+    if (kc > 8000) { flagError("That looks too high. Check your calories.", ["lf-kcal"]); return true; }
+    if (!(p > 0)) { flagError("Enter your protein target.", ["lf-p"]); return true; } if (!(f > 0)) { flagError("Enter your fat target.", ["lf-f"]); return true; }
+    if (kc - 4 * p - 9 * f < 0) { flagError("Protein and fat add up to more than your calories.", ["lf-p", "lf-f"]); return true; }
+    const bad = D.meals.findIndex(m => !m.name.trim()); if (bad >= 0) { flagError("Give each meal a name.", ["lf-m" + bad]); return true; }
+    LIFE.food = cleanFood(Object.assign({}, D, {kcal: kc, p, f}));
+    const H = LIFE.habits.find(x => x.id === "food"); if (H) { H.from = LIFE.food.from; delete H.off; } else LIFE.habits.push({id: "food", name: "Food", area: "fuel", type: "food", unit: "", step: 1, from: LIFE.food.from});
+    if (!LIFE.habits.some(x => x.id === "weight")) lifeAdd(LLIB.find(x => x.id === "weight")); L.food = null; lifeSave(); render(); window.scrollTo(0, 0); toast("Targets saved."); return true;
+  }
+  if (k === "lfadj") { F.kcal = +b.dataset.n; F.adj = todayISO(); LIFE.food = cleanFood(F) || F; lifeSave(); render(); toast(`Now ${lifeN(LIFE.food.kcal)} calories, mostly from carbs.`); return true; }
+  const m = b.dataset.m, open = x => { const e = foodLog(iso)[x] || {}; L.meal = {k: x, d: {name: e.name || "", kcal: e.kcal ?? "", p: e.p ?? "", c: e.est ? "" : e.c ?? "", f: e.est ? "" : e.f ?? ""}}; };
+  if (k === "lmopen") { if (L.meal && L.meal.k === m) L.meal = null; else open(m); render(); return true; }
+  if (k === "lmextra") { let i = 1; while (foodLog(iso)["x" + i]) i++; open("x" + i); render(); const el = document.getElementById("lmealform"); if (el) el.scrollIntoView({block: "center"}); return true; }
+  if (k === "lmtick") { const e = foodLog(iso)[m]; if (!e) { mealPut(m, Object.assign({plan: true}, foodSplit(iso).meals[m])); L.meal = null; } else if (e.plan) { mealPut(m, null); L.meal = null; } else open(m); render(); return true; }
+  if (k === "lmcancel") { L.meal = null; render(); return true; }
+  if (k === "lmclear") { mealPut(L.meal.k, null); L.meal = null; render(); return true; }
+  if (k === "lmskip") { mealPut(L.meal.k, {skip: true}); L.meal = null; render(); return true; }
+  if (k === "lmuse") { const e = foodUsuals()[+b.dataset.i]; if (e) { L.meal.d = {name: e.name, kcal: e.kcal, p: e.p, c: e.est ? "" : e.c, f: e.est ? "" : e.f}; render(); } return true; }
+  if (k === "lmshare") {
+    const t = foodSplit(iso).meals[L.meal.k], txt = `${F.meals[L.meal.k].name} target for me: about ${t.p} g protein, ${t.c} g carbs and ${t.f} g fat (${t.kcal} kcal). ${foodScale(t)}`;
+    const copy = () => { (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(() => toast("Copied. Paste it into a message."), () => toast(txt)); };
+    if (navigator.share) navigator.share({text: txt}).catch(e => { if (!e || e.name !== "AbortError") copy(); }); else copy(); return true;
+  }
+  if (k === "lmsave") {
+    const d = L.meal.d, C = foodCarbs(F); let kc = num(d.kcal), p = num(d.p), c = num(d.c), f = num(d.f), est = false;
+    if (p == null || p < 0) { flagError("Enter the protein, even if it's a rough guess.", ["lm-p"]); return true; }
+    if (kc == null && (c == null || f == null)) { flagError("Enter the calories, or both carbs and fat.", ["lm-kcal"]); return true; }
+    if (kc == null) kc = 4 * p + 4 * c + 9 * f;
+    if (kc < 4 * p * 0.9) { flagError(`${lifeN(p)} g of protein is already ${lifeN(4 * p)} calories. Check the numbers.`, ["lm-kcal", "lm-p"]); return true; }
+    const rest = Math.max(0, kc - 4 * p);
+    if (c == null && f == null) { const fs = 9 * F.f / (9 * F.f + 4 * C || 1); f = rest * fs / 9; c = rest * (1 - fs) / 4; est = true; } else if (c == null) c = Math.max(0, rest - 9 * f) / 4; else if (f == null) f = Math.max(0, rest - 4 * c) / 9;
+    const e = {p, c, f, kcal: kc}; Object.keys(e).forEach(x => e[x] = Math.round(Math.max(0, e[x]))); if (String(d.name).trim()) e.name = String(d.name).trim(); if (est) e.est = true;
+    mealPut(L.meal.k, e); L.meal = null; render(); return true;
+  }
+  return false;
+}
+function foodInput(t){
+  const k = t.dataset.k, L = ui.life || {};
+  if (k === "lff" && L.food) { const f = t.dataset.f; if (f === "n") { L.food.meals = foodMeals(+t.value); render(); } else { L.food[f] = t.value; const c = document.getElementById("lf-c"); if (c) c.textContent = foodFormCarbs(L.food); } return true; }
+  if (k === "lfm" && L.food) { L.food.meals[+t.dataset.i][t.dataset.f] = t.value; return true; }
+  if (k === "lmf" && L.meal) { L.meal.d[t.dataset.f] = t.value; return true; }
+  return false;
+}
 function viewLife(){
   const L = ui.life || (ui.life = {});
   if (!LIFE.habits.length) return lifeSetup();
   const tab = L.tab || "today";
-  return `<div class="seg" role="group" aria-label="Daily">${[["today", "Log"], ["trends", "Trends"], ["habits", "Set up"]].map(([k, n]) => `<button data-k="ltab" data-t="${k}" aria-pressed="${tab === k}">${n}</button>`).join("")}</div>` + (L.goal && tab !== "habits" ? goalForm() : tab === "trends" ? lifeTrends() : tab === "habits" ? lifeHabits() : lifeToday());
+  return `<div class="seg" role="group" aria-label="Daily">${[["today", "Log"], ["food", "Food"], ["trends", "Trends"], ["habits", "Set up"]].map(([k, n]) => `<button data-k="ltab" data-t="${k}" aria-pressed="${tab === k}">${n}</button>`).join("")}</div>` + (L.goal && tab !== "habits" ? goalForm() : tab === "food" ? lifeFood() : tab === "trends" ? lifeTrends() : tab === "habits" ? lifeHabits() : lifeToday());
 }
 function lifeAdd(x, from){ const {rec, ...h} = x; LIFE.habits = cleanLife({habits: LIFE.habits.concat([Object.assign({}, h, {from: from || todayISO()})])}).habits; }
 function lifePut(h, iso, v){ const D = lifeDay(iso); if (v == null || v === false) delete D.v[h.id]; else D.v[h.id] = v; if (iso < h.from) h.from = iso; lifeSave(); }
@@ -2504,7 +2641,8 @@ function lifeClick(b){
   if (k === "lpick") { const i = L.pick.indexOf(b.dataset.id); if (i < 0) L.pick.push(b.dataset.id); else L.pick.splice(i, 1); render(); return true; }
   if (k === "lstart") { LLIB.filter(x => L.pick.includes(x.id)).forEach(x => lifeAdd(x)); lifeSave(); ui.life = {}; top(); return true; }
   if (k === "ltab") { ui.life = {tab: b.dataset.t, date: L.date}; top(); return true; }
-  if (k === "lgo") { L.date = b.dataset.iso >= t ? null : b.dataset.iso; render(); return true; }
+  if (k === "lgo") { L.date = b.dataset.iso >= t ? null : b.dataset.iso; L.meal = null; render(); return true; }
+  if (foodClick(b)) return true;
   if (k === "lnoteopen") { ui.life = {tab: "today", date: b.dataset.iso}; top(); return true; }
   if (k === "lnotes") { L.allNotes = true; render(); return true; }
   if (k === "ltick" && H) { const m = lifeMet(H, iso); lifePut(H, iso, m ? null : H.type === "num" || H.type === "max" ? H.target : true); render(); return true; }
@@ -2546,6 +2684,7 @@ function lifeClick(b){
 function lifeInput(t){
   const k = t.dataset.k, L = ui.life || {};
   if (k === "lval") { const h = LIFE.habits.find(x => x.id === t.dataset.id), v = num(t.value.trim().replace(/^(\d{1,3}),(\d{3})$/, "$1$2")); if (h) { lifePut(h, lifeDate(), v != null && v >= 0 ? v : null); lifeTouch(h, lifeDate()); } return true; }
+  if (foodInput(t)) return true;
   if (k === "lnote") { const D = lifeDay(lifeDate()); if (t.value) D.note = t.value; else delete D.note; lifeSave(); return true; }
   if (k === "lgf" && L.goal) { L.goal[t.dataset.f] = t.value; return true; }
   if (k === "lhf" && L.edit) { L.edit[t.dataset.f] = t.value; if (t.dataset.f === "type" || t.dataset.f === "freq") render(); return true; }
@@ -3689,7 +3828,7 @@ function viewHelp(){
   let h = `<div class="section"><h2>User guide</h2><p>How to use the app. Tap a topic to open it.</p></div><div class="card help">`;
   h += sec("Getting around", `<p>The bar at the top is for training: <span class="k">Train</span> for today's session, <span class="k">Progress</span> for charts and benchmarks, and <span class="k">Maxes</span> for the numbers behind your suggested weights.</p><p><span class="k">Week by week:</span> in any exercise's editor, <span class="k">Week by week</span> shows its sets, reps, load and effort for every week in one table. Change any cell, or fill the % or kg column with a starting value and a weekly step (lighter weeks drop automatically).</p><p><span class="k">Next weights:</span> for exercises with a rep range, the card suggests your next weight from last time. Hit the top of the range on every set and it adds the rounding amount; otherwise it keeps the weight. Turn it off on the Maxes tab.</p><p><span class="k">Programme overview:</span> in the menu under Plan (or from the editing card), see the whole plan on one page. <span class="k">By week</span> lists every day's exercises with sets, reps, % and suggested weight, plus a rough session length. <span class="k">By exercise</span> picks a day and shows each exercise across all the weeks, so you can check the progression at a glance. Tap anything to go to it. Download it as a spreadsheet, or print it or save it as a PDF.</p><p><span class="k">Plan view:</span> while you edit a programme, cards show just the plan, without set boxes, notes or Finish. Turn it off with the switch on the editing card. Each card has a <span class="k">Week by week</span> shortcut in plan view.</p><p><span class="k">Time off:</span> if you come back after a week or more away, the Train screen offers to <span class="k">Ease back in</span>: the missed weeks become break weeks, this week becomes a lighter re-entry week (about 10% off the % lifts, one fewer set on accessories), and the plan picks up where you left off next week. Or pick up straight away with no re-entry week. Nothing you've logged changes, and a break week can be removed from its own page.</p><p><span class="k">Travel swaps:</span> next to Move or skip, <span class="k">Travel swaps</span> swaps the session's exercises for what you've got: a hotel gym, dumbbells only, or bodyweight only. Untick any you want to keep. It only changes that session, and each card's editor has Back to plan.</p><p><span class="k">Target date:</span> add a competition, race or test day to your run in Programmes &amp; runs. If the plan would finish before or after it, the Train screen offers to line it up by adding or removing weeks in the block before your final block, so your taper still lands on the day.</p><p><span class="k">Athletic profile:</span> the top of Progress compares how your strength, power and conditioning have moved in this run, using your main lifts, jumps and cleans you've logged, and your benchmarks (jump or sprint tests count as power; rows, runs and carries as conditioning). It also shows each lift against your bodyweight, and flags it when strength is running ahead of power or conditioning.</p><p><span class="k">Readiness check-in:</span> before a session, tap how you slept, how sore you are and your energy (and, if you like, how your first warm-up set felt). On a flat day it suggests taking 2.5% off the % lifts; on a rough day, 5% and one fewer set on accessories. Tap Apply and the suggested weights for that session change; nothing else in the plan does. Block reviews show how often you checked in and eased off. Turn it off on the Maxes tab.</p><p><span class="k">Demo videos:</span> tap <span class="k">Find a demo</span> on any exercise, then <span class="k">Search YouTube</span>. When you find a good one, tap Share → Copy link in YouTube, come back and tap <span class="k">Paste and pin</span> (or paste it into the box and tap Pin). From then on every card for that exercise has a ▶ button that opens it. Pins you make in your runs apply to all your programmes; pins made while editing a programme belong to it and go with it when you share it.</p><p><span class="k">Main lifts:</span> each programme has its own. On the Maxes tab, <span class="k">Edit main lifts</span> adds, renames or removes them, or adds a preset (strongman, Olympic, powerlifting). A lift can be <span class="k">Max weight</span> (estimated 1RM and % suggestions), <span class="k">Reps at a weight</span> (most reps at or above your working weight), or an <span class="k">Event</span> logged as weight plus time or distance (yoke, farmer's carry). Each main lift is an exercise from the list, so wherever that exercise appears in your plan it counts automatically. To count a variation as well (pause squats as squat, say), set "Main lift" in that exercise's editor. Progress, block reviews and carry-over maxes all follow your list.</p><p><span class="k">Training load:</span> at the bottom of each day, rate how hard the whole session was (1–10). Minutes fill in from when you ticked your first set to when you tapped Finish, or type your own. Progress shows weekly load for lifting and conditioning together, plus any other activity you add, and marks weeks more than 30% above your recent average.</p><p><span class="k">Block reviews:</span> Progress → Block reviews shows sessions and sets completed, each main lift against the max you used, how your logged weights compared with the suggestions, best sets against earlier blocks, and load. It proposes maxes for the next block from what you actually lifted; edit them and tap Use these. Copy as text sends it to a coach.</p><p><span class="k">Session summary:</span> finishing a session shows your sets, reps, volume, any PRs and your best sets against the same day last week. <span class="k">Copy as text</span> makes it easy to send to a coach. Turn it off on the Maxes tab.</p><p>Most actions (editing, removing, moving or skipping) show a pop-up with <span class="k">Undo</span> for a few seconds. When logging, the keyboard's <span class="k">Next</span> key jumps to the next box. When adding or swapping an exercise, type to search and tap one; the list closes and shows your choice, with <span class="k">Change</span> to pick again. <span class="k">Put it in</span> at the top of Add exercise chooses which weeks it goes in, and it remembers your last choice (when building a programme it starts with every week). <span class="k">Add, then add another</span> keeps the panel open for the next one.</p><p>The <span class="k">menu</span> button (top left) opens everything else: Programmes &amp; runs, the Programme guide, this User guide and Appearance. On a wide screen the menu stays open at the side.</p><p>The run name above the week number shows which run you're logging, and its dates if it has a start date. Tap it to manage runs. <span class="k">Today</span>, next to the dates, jumps to today's session.</p><p>Under each day's title: the <span class="k">Track rest</span> switch for the rest timer, and <span class="k">Move or skip</span>. Tap an exercise's name for its history and records.</p>`, true);
   h += sec("Logging a session", `<ol><li>Pick the week with the arrows and the day from the tabs.</li><li>Grey numbers in the set boxes are your targets. Tap <span class="k">✓</span> on an empty set to log it exactly as written, or type what you did.</li><li>Change a weight and the empty sets below follow it.</li><li>"Last" under an exercise shows what you did the previous time it came up.</li><li>Add notes to any exercise, plus session notes at the bottom, then tap <span class="k">Finish session</span>.</li></ol><p>Jumps log height or distance in cm. Bodyweight moves log reps only. Weighted chin-ups and dips log the added weight. Everything saves as you type; the dot top right shows Saving, then Saved.</p>`);
-  h += sec("Daily tracking", `<p><span class="k">Daily</span> is for everything around your training: sleep, water, steps, reading, or anything you add. It's separate from your programme, so starting a new run doesn't affect it.</p><ul><li><span class="k">Log:</span> tap ✓ to log the target, + to add to it, or type the number. Tap a day at the top to fill in one you missed.</li><li><span class="k">Training</span> ticks itself when you log a session.</li><li><span class="k">Days off</span> don't count for or against you.</li><li><span class="k">Trends:</span> how consistent you've been over 4 weeks, by habit and by area of life.</li><li><span class="k">Set up:</span> change targets, choose which days something is due, or stop tracking it.</li><li><span class="k">Reset:</span> a start date and a number of days. It counts good days (70% or more of what was due).</li></ul>`);
+  h += sec("Daily tracking", `<p><span class="k">Daily</span> is for everything around your training: sleep, water, steps, reading, or anything you add. It's separate from your programme, so starting a new run doesn't affect it.</p><ul><li><span class="k">Log:</span> tap ✓ to log the target, + to add to it, or type the number. Tap a day at the top to fill in one you missed.</li><li><span class="k">Training</span> ticks itself when you log a session.</li><li><span class="k">Food:</span> set daily calories, protein and fat, and how many meals you eat. The app splits them across your meals, then re-splits what's left each time you log one. Name a meal to reuse it later, or send a target to whoever's cooking.</li><li><span class="k">Days off</span> don't count for or against you.</li><li><span class="k">Trends:</span> how consistent you've been over 4 weeks, by habit and by area of life.</li><li><span class="k">Set up:</span> change targets, choose which days something is due, or stop tracking it.</li><li><span class="k">Reset:</span> a start date and a number of days. It counts good days (70% or more of what was due).</li></ul>`);
   h += sec("Rest timer", `<p>Turn on <span class="k">Track rest</span> under the day's title. It's off until you switch it on, and the setting is remembered on this device.</p><ul><li>Ticking a set starts a countdown at the bottom of the screen, using the rest time on that card. For a range like "2–3 min" it counts down from the longer time.</li><li>It shows what's next: the next set, back to the start of a superset, or the next exercise.</li><li>Use <span class="k">−15</span> and <span class="k">+15</span> to adjust, or <span class="k">Skip</span>.</li><li>Between superset cards (A1 → A2) there's no rest: it just tells you to go straight to the next one. The timer starts after the last card in the group.</li><li>When time's up it beeps (turn <span class="k">Sound</span> off if you'd rather not) and vibrates where the phone allows, and the bar turns green. The screen stays on while the timer runs.</li></ul><p>On iPhone, web apps can't vibrate, and the silent switch mutes the beep.</p>`);
   h += sec("Warm-up sets", `<p>Every barbell or dumbbell card has a <span class="k">Suggested warm-up sets</span> tab. Open it to see a ramp up to your first working set, starting with the empty bar, and tick each one off as you go. The ramp follows your first set's weight, or the suggested weight if you haven't typed one yet.</p><ul><li><span class="k">Your defaults:</span> set your bar weight and default ramp on the <span class="k">Maxes</span> page, written as % of working weight × reps, e.g. "40×5, 60×3, 80×2".</li><li><span class="k">Per exercise:</span> in <span class="k">Edit exercise</span>, choose <span class="k">Tab only</span> or <span class="k">Show on card</span> (open every time), and give it its own ramp if you like.</li><li><span class="k">New exercises:</span> <span class="k">Add exercise</span> has a "show warm-up sets on the card" option.</li></ul><p>Warm-up sets aren't counted in your records or progress.</p>`);
   h += sec("Today, missed and moved sessions", `<p>Once your run has a start date (Programmes &amp; runs), a <span class="k">Today</span> button appears next to the week's dates. It opens today's session. On a rest day it shows the next session and tells you when it is.</p><p>Earlier sessions this week that aren't done appear at the top under <span class="k">Not done yet this week</span>, with:</p><ul><li><span class="k">Swap with today</span> (or <span class="k">Move to today</span> on a free day): does the missed session today and puts today's session on the missed day, for this week only.</li><li><span class="k">Skip:</span> marks it as skipped. Its tab shows "skipped" and it stops being flagged.</li></ul><p><span class="k">Move or skip</span> under any day's title moves that session to another day of the same week:</p><ul><li><span class="k">A free day:</span> the session simply moves there.</li><li><span class="k">A day that already has a session:</span> the two swap by default, so each day keeps one session. Choose <span class="k">Do both that day</span> if you're training twice; the moved one then gets a heading like "from Wed".</li><li><span class="k">Undoing:</span> <span class="k">Put back on …</span> returns a session (and anything it swapped with) to its usual day. <span class="k">Undo all moves this week</span> resets the whole week.</li></ul><p>Moved sessions show "was Wed" under their tab. Anything you've logged moves with the session, moves only ever affect that one week, and optional days or days before your start date are never flagged.</p>`);
